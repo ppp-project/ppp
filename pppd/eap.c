@@ -1990,7 +1990,8 @@ eap_printpkt(u_char *inp, int inlen,
 		GETCHAR(rtype, inp);
 		len--;
 		if (rtype >= 1 &&
-		    rtype <= sizeof (eap_typenames) / sizeof (char *))
+		    rtype <= sizeof (eap_typenames) / sizeof (char *) &&
+		    eap_typenames[rtype-1] != NULL)
 			printer(arg, " %s", eap_typenames[rtype-1]);
 		else
 			printer(arg, " type=0x%x", rtype);
@@ -2118,7 +2119,8 @@ eap_printpkt(u_char *inp, int inlen,
 		GETCHAR(rtype, inp);
 		len--;
 		if (rtype >= 1 &&
-		    rtype <= sizeof (eap_typenames) / sizeof (char *))
+		    rtype <= sizeof (eap_typenames) / sizeof (char *) &&
+		    eap_typenames[rtype-1] != NULL)
 			printer(arg, " %s", eap_typenames[rtype-1]);
 		else
 			printer(arg, " type=0x%x", rtype);
@@ -2161,7 +2163,8 @@ eap_printpkt(u_char *inp, int inlen,
 			len--;
 			printer(arg, " <Suggested-type %02X", rtype);
 			if (rtype >= 1 &&
-			    rtype <= sizeof (eap_typenames) / sizeof (char *))
+			    rtype <= sizeof (eap_typenames) / sizeof (char *) &&
+			    eap_typenames[rtype-1] != NULL)
 				printer(arg, " (%s)", eap_typenames[rtype-1]);
 			printer(arg, ">");
 			break;
