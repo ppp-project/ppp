@@ -222,7 +222,7 @@ cbcp_printpkt(u_char *p, int plen,
 	      void (*printer) (void *, char *, ...), void *arg)
 {
     int code, opt, id, len, olen, delay;
-    u_char *pstart;
+    u_char *pstart, *optend;
 
     if (plen < HEADERLEN)
 	return 0;
@@ -248,6 +248,7 @@ cbcp_printpkt(u_char *p, int plen,
         while(len >= 2) {
 	    GETCHAR(opt, p);
 	    GETCHAR(olen, p);
+	    p -= 2;
 
 	    if (olen < 2 || olen > len) {
 	        break;
@@ -255,6 +256,8 @@ cbcp_printpkt(u_char *p, int plen,
 
 	    printer(arg, " <");
 	    len -= olen;
+	    optend = p + olen;
+	    p += 2;
 
 	    if (opt >= 1 && opt <= sizeof(cbcp_optionnames) / sizeof(char *))
 	    	printer(arg, " %s", cbcp_optionnames[opt-1]);
@@ -275,6 +278,7 @@ cbcp_printpkt(u_char *p, int plen,
 		str[olen - 4] = 0;
 		printer(arg, " number = %s", str);
 	    }
+	    p = optend;
 	    printer(arg, ">");
 	}
 	break;
@@ -296,6 +300,7 @@ static void
 cbcp_recvreq(cbcp_state *us, u_char *pckt, int pcktlen)
 {
     u_char type, opt_len, delay, addr_type;
+    u_char *optend;
     char address[256];
     int len = pcktlen;
 
@@ -308,11 +313,13 @@ cbcp_recvreq(cbcp_state *us, u_char *pckt, int pcktlen)
 	GETCHAR(opt_len, pckt);
 	if (opt_len < 2 || opt_len > len)
 	    break;
+	optend = pckt + opt_len - 2;
 
 	if (opt_len > 2)
 	    GETCHAR(delay, pckt);
 
-	us->us_allowed |= (1 << type);
+	if (type < 8)
+	    us->us_allowed |= (1 << type);
 
 	switch(type) {
 	case CB_CONF_NO:
@@ -337,6 +344,7 @@ cbcp_recvreq(cbcp_state *us, u_char *pckt, int pcktlen)
 	case CB_CONF_LIST:
 	    break;
 	}
+	pckt = optend;
 	len -= opt_len;
     }
     if (len != 0) {
