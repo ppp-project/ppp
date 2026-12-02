@@ -547,7 +547,7 @@ ipv6cp_resetci(fsm *f)
     
     if (!wo->opt_local) {
 	wo->accept_local = 1;
-	if (!demand)
+	if (eui64_iszero(wo->ourid))
 	    eui64_magic_nz(wo->ourid);
     }
     if (!wo->opt_remote)
