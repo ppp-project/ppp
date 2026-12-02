@@ -781,6 +781,10 @@ void ppp_generic_disestablish(int dev_fd)
 	if (demand) {
 	    modify_flags(ppp_dev_fd, 0, SC_LOOP_TRAFFIC);
 	    looped = 1;
+	} else if (keep_interface && !mp_on() && ppp_dev_fd >= 0) {
+	    /* Keep the unit for the next connection, as in demand mode */
+	    remove_fd(ppp_dev_fd);
+	    looped = 1;
 	} else if (!mp_on() && ppp_dev_fd >= 0) {
 	    close(ppp_dev_fd);
 	    remove_fd(ppp_dev_fd);
@@ -3729,6 +3733,10 @@ sys_check_options(void)
     if (multilink && !new_style_driver) {
 	warn("Warning: multilink is not supported by the kernel driver");
 	multilink = 0;
+    }
+    if (keep_interface && !new_style_driver) {
+	warn("Warning: your kernel is too old to support keep-interface");
+	keep_interface = 0;
     }
     return 1;
 }

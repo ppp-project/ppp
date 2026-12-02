@@ -590,6 +590,13 @@ format), needed for setting up an EAP-TLS connection. This option is
 used on the client-side in conjunction with the \fBca\fR and 
 \fBcert\fR options. This option is privileged.
 .TP
+.B keep\-interface
+Keep the ppp interface between connections when the \fIpersist\fR
+option is used, so that a reconnection uses the same interface (with
+the same interface index) instead of creating a new one.  Between
+connections the interface is down and has no addresses.  This option
+has no effect with \fIdemand\fR or \fImultilink\fR.
+.TP
 .B ktune
 Enables pppd to alter kernel settings as appropriate.  Under Linux,
 pppd will enable IP forwarding (i.e. set /proc/sys/net/ipv4/ip_forward
