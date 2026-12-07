@@ -1108,7 +1108,7 @@ endswitch:
 static void
 eui48_to_eui64(eui64_t *p_eui64, const u_char addr[6])
 {
-    p_eui64->e8[0] = addr[0] | 0x02;
+    p_eui64->e8[0] = addr[0] ^ 0x02;
     p_eui64->e8[1] = addr[1];
     p_eui64->e8[2] = addr[2];
     p_eui64->e8[3] = 0xFF;
