@@ -453,6 +453,15 @@ waitForPADO(PPPoEConnection *conn, int timeout, int waitWholeTimeoutForPADO)
 		warn("Ignoring PADO packet from wrong MAC address");
 		continue;
 	    }
+	    /* parsePADOTags() saves the AC-Cookie and Relay-Session-Id
+	       before we know whether this PADO will be accepted.  Clear
+	       them first, so that the PADR only echoes the tags of the
+	       accepted PADO and not those of an ignored PADO or of an
+	       earlier connection attempt. */
+	    if (conn->discoveryState != STATE_RECEIVED_PADO) {
+		memset(&conn->cookie, 0, sizeof(conn->cookie));
+		memset(&conn->relayId, 0, sizeof(conn->relayId));
+	    }
 	    if (parsePacket(&packet, parsePADOTags, &pc) < 0)
 		continue;
 	    if (conn->error)
