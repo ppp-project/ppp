@@ -531,12 +531,14 @@ parameter to those scripts.
 .B ipv6cp\-accept\-local
 With this option, pppd will accept the peer's idea of our local IPv6
 interface identifier, even if the local IPv6 interface identifier
-was specified in an option.
+was specified in an option.  Without a configured local identifier,
+pppd always accepts the peer's idea of it.
 .TP
 .B ipv6cp\-accept\-remote
 With this option, pppd will accept the peer's idea of its (remote)
 IPv6 interface identifier, even if the remote IPv6 interface
-identifier was specified in an option.
+identifier was specified in an option.  Without a configured remote
+identifier, pppd always accepts the peer's idea of it.
 .TP
 .B ipv6cp\-noremote
 Allow pppd to operate without having an IPv6 link local address for the peer.
@@ -551,7 +553,7 @@ be addressed directly for IPv6 traffic until the peer starts announcing ICMPv6
 Router Advertisement or ICMPv6 Neighbor Advertisement packets.  Note that IPv6
 router must announce ICMPv6 Router Advertisement packets.
 .TP
-.B ipv6cp\-nosendip
+.B ipv6cp\-nosend
 Don't send our local IPv6 interface identifier to peer during IPv6 interface
 identifier negotiation.
 .TP
@@ -570,6 +572,24 @@ Set the maximum number of IPv6CP terminate-request transmissions to
 .B ipv6cp\-restart \fIn
 Set the IPv6CP restart interval (retransmission timeout) to \fIn\fR
 seconds (default 3).
+.TP
+.B ipv6cp\-use\-ipaddr
+Use the local and remote IPv4 addresses as the local and remote IPv6
+interface identifiers, unless they are set with the \fIipv6\fR option.
+This only works for addresses given in the options, not for addresses
+negotiated with the peer.
+.TP
+.B ipv6cp\-use\-persistent
+Derive the local IPv6 interface identifier from the MAC address of
+the Ethernet interface given as the device (as with PPPoE), or else of
+the first Ethernet interface found, unless it is set with the
+\fIipv6\fR option.  This keeps the identifier the same across pppd
+restarts.
+.TP
+.B ipv6cp\-use\-remotenumber
+Derive the remote IPv6 interface identifier from the value of the
+\fIremotenumber\fR option (a MAC address, an IPv4 or IPv6 address, or
+a telephone number), unless it is set with the \fIipv6\fR option.
 .TP
 .B kdebug \fIn
 Enable debugging code in the kernel-level PPP driver.  The argument
