@@ -264,6 +264,17 @@ delta(unsigned int new, unsigned int old)
     return new - old;
 }
 
+/*
+ * Return total - part, or 0 if part is larger.  The kernel does not read
+ * all of the counters at the same instant, so a packet that is in progress
+ * may have been counted in part but not yet in total.
+ */
+static unsigned int
+excess(unsigned int total, unsigned int part)
+{
+    return total > part ? total - part : 0;
+}
+
 #define V(offset)	delta(cur.offset, old.offset)
 #define W(offset)	delta(ccs.offset, ocs.offset)
 
@@ -374,8 +385,10 @@ intpr(void)
 	    if (vflag)
 		printf(" %6u %6u",
 		       V(vj.vjs_tossed),
-		       V(p.ppp_ipackets) - V(vj.vjs_compressedin)
-		       - V(vj.vjs_uncompressedin) - V(vj.vjs_errorin));
+		       excess(V(p.ppp_ipackets),
+			      V(vj.vjs_compressedin)
+			      + V(vj.vjs_uncompressedin)
+			      + V(vj.vjs_errorin)));
 	    if (rflag) {
 		printf(" %6.2f ", CRATE(d));
 		if (ratef)
@@ -392,8 +405,8 @@ intpr(void)
 		   V(vj.vjs_compressed));
 	    if (!rflag)
 		printf(" %6u %6u",
-		       V(vj.vjs_packets) - V(vj.vjs_compressed),
-		       V(p.ppp_opackets) - V(vj.vjs_packets));
+		       excess(V(vj.vjs_packets), V(vj.vjs_compressed)),
+		       excess(V(p.ppp_opackets), V(vj.vjs_packets)));
 	    if (vflag)
 		printf(" %6u %6u",
 		       V(vj.vjs_searches),
