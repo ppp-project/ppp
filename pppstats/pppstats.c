@@ -250,9 +250,33 @@ get_ppp_cstats(struct ppp_comp_stats *csp)
 
 #endif /* STREAMS */
 
-#define MAX0(a)		((int)(a) > 0? (a): 0)
-#define V(offset)	MAX0(cur.offset - old.offset)
-#define W(offset)	MAX0(ccs.offset - ocs.offset)
+/*
+ * Return the increase in a counter since the last sample.  The counters
+ * are 32 bits wide and wrap around, which the unsigned subtraction allows
+ * for.  If the counter went backwards by less than half its range, assume
+ * that it was reset rather than that it wrapped, and return 0.
+ */
+static unsigned int
+delta(unsigned int new, unsigned int old)
+{
+    if (new < old && old - new <= 0x80000000U)
+	return 0;
+    return new - old;
+}
+
+/*
+ * Return total - part, or 0 if part is larger.  The kernel does not read
+ * all of the counters at the same instant, so a packet that is in progress
+ * may have been counted in part but not yet in total.
+ */
+static unsigned int
+excess(unsigned int total, unsigned int part)
+{
+    return total > part ? total - part : 0;
+}
+
+#define V(offset)	delta(cur.offset, old.offset)
+#define W(offset)	delta(ccs.offset, ocs.offset)
 
 #define RATIO(c, i, u)	((c) == 0? 1.0: (u) / ((double)(c) + (i)))
 #define CRATE(x)	RATIO(W(x.comp_bytes), W(x.inc_bytes), W(x.unc_bytes))
@@ -361,8 +385,10 @@ intpr(void)
 	    if (vflag)
 		printf(" %6u %6u",
 		       V(vj.vjs_tossed),
-		       V(p.ppp_ipackets) - V(vj.vjs_compressedin)
-		       - V(vj.vjs_uncompressedin) - V(vj.vjs_errorin));
+		       excess(V(p.ppp_ipackets),
+			      V(vj.vjs_compressedin)
+			      + V(vj.vjs_uncompressedin)
+			      + V(vj.vjs_errorin)));
 	    if (rflag) {
 		printf(" %6.2f ", CRATE(d));
 		if (ratef)
@@ -379,8 +405,8 @@ intpr(void)
 		   V(vj.vjs_compressed));
 	    if (!rflag)
 		printf(" %6u %6u",
-		       V(vj.vjs_packets) - V(vj.vjs_compressed),
-		       V(p.ppp_opackets) - V(vj.vjs_packets));
+		       excess(V(vj.vjs_packets), V(vj.vjs_compressed)),
+		       excess(V(p.ppp_opackets), V(vj.vjs_packets)));
 	    if (vflag)
 		printf(" %6u %6u",
 		       V(vj.vjs_searches),
