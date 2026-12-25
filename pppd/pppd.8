@@ -1223,8 +1223,8 @@ Use this option to run pppd in systemd service units of Type=notify
 (\fBup_sdnotify\fR implies \fBnodetach\fR).
 When \fBup_sdnotify\fR is enabled, pppd will notify systemd once
 it has successfully established the ppp connection (to the point where
-the first network control protocl, usually the IP control protocol,
-has come up). This option is only availble when pppd is compiled with
+the first network control protocol, usually the IP control protocol,
+has come up). This option is only available when pppd is compiled with
 systemd support.
 .TP
 .B usehostname
@@ -1974,7 +1974,6 @@ as the ipv6\-up script.
 .IP
 \fIOverride option\fR: ipv6\-down\-script /alternative/path
 .TP
-.TP
 .B /etc/ppp/net\-init
 This script will be executed the moment the ppp unit number is known.  This
 script will be waited for and should not cause significant delays.  This can be
@@ -2001,8 +2000,8 @@ This script will be executed just prior to ppp terminating and will not be
 waited for.  The parameters are the same as for net\-init.
 .IP
 \fIOverride option\fR: net\-down\-script /alternative/path
-.TP
 .SH OTHER FILES
+.TP
 .B /var/run/ppp\fIn\fB.pid \fR(BSD or Linux), \fB/etc/ppp/ppp\fIn\fB.pid \fR(others)
 Process-ID for pppd process on ppp interface unit \fIn\fR.
 .TP
