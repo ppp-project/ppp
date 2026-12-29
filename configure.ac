@@ -1,6 +1,6 @@
 AC_PREREQ([2.69])
 AC_INIT([ppp],
-        [2.5.5],
+        [2.5.6-dev],
         [https://github.com/ppp-project/ppp])
 AC_USE_SYSTEM_EXTENSIONS
 
