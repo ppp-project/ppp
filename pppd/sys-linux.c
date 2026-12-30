@@ -559,13 +559,15 @@ int tty_establish_ppp (int tty_fd)
 
     ret_fd = ppp_generic_establish(tty_fd);
 
-#define SC_RCVB	(SC_RCV_B7_0 | SC_RCV_B7_1 | SC_RCV_EVNP | SC_RCV_ODDP)
-#define SC_LOGB	(SC_DEBUG | SC_LOG_INPKT | SC_LOG_OUTPKT | SC_LOG_RAWIN \
-		 | SC_LOG_FLUSH)
-
     if (ret_fd >= 0) {
-	modify_flags(ppp_fd, SC_RCVB | SC_LOGB,
-		     (kdebugflag * SC_DEBUG) & SC_LOGB);
+	int logflags = 0;
+
+	if (kdebugflag & 2)
+	    logflags |= SC_LOG_INPKT;
+	if (kdebugflag & 4)
+	    logflags |= SC_LOG_OUTPKT;
+	modify_flags(ppp_fd, SC_RCV_B7_0 | SC_RCV_B7_1 | SC_RCV_EVNP |
+		     SC_RCV_ODDP | SC_LOG_INPKT | SC_LOG_OUTPKT, logflags);
     } else {
 	if (ioctl(tty_fd, TIOCSETD, &tty_disc) < 0 && !ok_error(errno))
 	    warn("Couldn't reset tty to normal line discipline: %m");
