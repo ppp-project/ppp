@@ -157,6 +157,7 @@
 #include "multilink.h"
 
 #include <linux/ppp-ioctl.h>
+#include <linux/tty.h>
 
 #ifdef PPP_WITH_FILTER
 #include <pcap-bpf.h>
@@ -199,39 +200,18 @@ static const eui64_t nulleui64;
 #define ok_error(num) ((num)==EIO)
 
 static int tty_disc = N_TTY;	/* The TTY discipline */
-static int ppp_disc = N_PPP;	/* The PPP discpline */
-static int initfdflags = -1;	/* Initial file descriptor flags for fd */
-static int ppp_fd = -1;		/* fd which is set to PPP discipline */
+static int ppp_fd = -1;		/* /dev/ppp attached to the channel */
+int ppp_dev_fd = -1;		/* /dev/ppp attached to the unit */
 static int sock_fd = -1;	/* socket for doing interface ioctls */
-static int slave_fd = -1;	/* pty for old-style demand mode, slave */
-static int master_fd = -1;	/* pty for old-style demand mode, master */
 #ifdef PPP_WITH_IPV6CP
 static int sock6_fd = -1;
 #endif /* PPP_WITH_IPV6CP */
 
-/*
- * For the old-style kernel driver, this is the same as ppp_fd.
- * For the new-style driver, it is the fd of an instance of /dev/ppp
- * which is attached to the ppp unit and is used for controlling it.
- */
-int ppp_dev_fd = -1;		/* fd for /dev/ppp (new style driver) */
-
-static int chindex;		/* channel index (new style driver) */
-
 static unsigned routing_table_id = RT_TABLE_MAIN;
 
 static int has_proxy_arp       = 0;
-static int driver_version      = 0;
-static int driver_modification = 0;
-static int driver_patch        = 0;
-static int driver_is_old       = 0;
 static int restore_term        = 0;	/* 1 => we've munged the terminal */
 static struct termios inittermios;	/* Initial TTY termios */
-
-int new_style_driver = 0;
-
-static char loop_name[20];
-static unsigned char inbuf[512]; /* buffer for chars read from loopback */
 
 static int	if_is_up;	/* Interface has been marked up */
 static int	if6_is_up;	/* Interface has been marked up for IPv6, to help differentiate */
@@ -244,7 +224,6 @@ static int	dynaddr_set;		/* 1 if ip_dynaddr set */
 static int	looped;			/* 1 if using loop */
 static int	link_mtu;		/* mtu for the link (not bundle) */
 
-static struct utsname utsname;	/* for the kernel version */
 static int kernel_version;
 #define KVERSION(j,n,p)	((j)*1000000 + (n)*1000 + (p))
 
@@ -265,9 +244,7 @@ static int open_route_table (void);
 static int read_route_table (struct rtentry *rt);
 static int get_ether_addr (u_int32_t ipaddr, struct sockaddr *hwaddr,
 			   char *name, int namelen);
-static void decode_version (char *buf, int *version, int *mod, int *patch);
 static int set_kdebugflag(int level);
-static int ppp_registered(void);
 static int make_ppp_unit(void);
 static int setifstate (int u, int state);
 
@@ -432,25 +409,9 @@ static int rtnetlink_msg(const char *desc, int *shared_fd, void *nlreq, size_t n
 
 extern int hungup;
 
-/* new_fd is the fd of a tty */
-static void set_ppp_fd (int new_fd)
-{
-	ppp_fd = new_fd;
-	if (!new_style_driver)
-		ppp_dev_fd = new_fd;
-}
-
 static int still_ppp(void)
 {
-	if (new_style_driver)
-		return !hungup && ppp_fd >= 0;
-	if (!hungup || ppp_fd == slave_fd)
-		return 1;
-	if (slave_fd >= 0) {
-		set_ppp_fd(slave_fd);
-		return 1;
-	}
-	return 0;
+	return !hungup && ppp_fd >= 0;
 }
 
 /*
@@ -482,6 +443,14 @@ static int modify_flags(int fd, int clear_bits, int set_bits)
 
 void sys_init(void)
 {
+    struct utsname utsname;
+    int osmaj = 0, osmin = 0, ospatch = 0;
+
+    if (uname(&utsname) == 0) {
+	sscanf(utsname.release, "%d.%d.%d", &osmaj, &osmin, &ospatch);
+	kernel_version = KVERSION(osmaj, osmin, ospatch);
+    }
+
     /* Get an internet socket for doing socket ioctls. */
     sock_fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock_fd < 0)
@@ -536,7 +505,7 @@ void sys_cleanup(void)
 void
 ppp_sys_close(void)
 {
-    if (new_style_driver && ppp_dev_fd >= 0)
+    if (ppp_dev_fd >= 0)
 	close(ppp_dev_fd);
     if (sock_fd >= 0)
 	close(sock_fd);
@@ -544,10 +513,6 @@ ppp_sys_close(void)
     if (sock6_fd >= 0)
 	close(sock6_fd);
 #endif
-    if (slave_fd >= 0)
-	close(slave_fd);
-    if (master_fd >= 0)
-	close(master_fd);
 }
 
 /********************************************************************
@@ -574,6 +539,7 @@ static int set_kdebugflag (int requested_level)
 
 int tty_establish_ppp (int tty_fd)
 {
+    int ppp_disc = ppp_sync_serial() ? N_SYNC_PPP : N_PPP;
     int ret_fd;
 
 /*
@@ -583,22 +549,7 @@ int tty_establish_ppp (int tty_fd)
 	if ( ! ok_error ( errno ))
 	    warn("Couldn't make tty exclusive: %m");
     }
-/*
- * Demand mode - prime the old ppp device to relinquish the unit.
- */
-    if (!new_style_driver && looped
-	&& ioctl(slave_fd, PPPIOCXFERUNIT, 0) < 0) {
-	error("ioctl(transfer ppp unit): %m, line %d", __LINE__);
-	return -1;
-    }
-/*
- * Set the current tty to the PPP discpline
- */
 
-#ifndef N_SYNC_PPP
-#define N_SYNC_PPP 14
-#endif
-    ppp_disc = (new_style_driver && ppp_sync_serial())? N_SYNC_PPP: N_PPP;
     if (ioctl(tty_fd, TIOCSETD, &ppp_disc) < 0) {
 	if ( ! ok_error (errno) ) {
 	    error("Couldn't set tty to PPP discipline: %m");
@@ -625,87 +576,52 @@ int tty_establish_ppp (int tty_fd)
 
 /********************************************************************
  *
- * generic_establish_ppp - Turn the fd into a ppp interface.
+ * ppp_generic_establish - Turn the fd into a ppp interface.
  */
 int ppp_generic_establish (int fd)
 {
-    int x;
+    int chindex, flags;
 
-    if (new_style_driver) {
-	int flags;
+    /* If a ppp_fd is already open, close it first */
+    if (ppp_fd >= 0) {
+	close(ppp_fd);
+	remove_fd(ppp_fd);
+	ppp_fd = -1;
+    }
 
-	/* If a ppp_fd is already open, close it first */
-	if (ppp_fd >= 0) {
-	    close(ppp_fd);
-	    remove_fd(ppp_fd);
-	    ppp_fd = -1;
-	}
+    /* Open an instance of /dev/ppp and connect the channel to it */
+    if (ioctl(fd, PPPIOCGCHAN, &chindex) == -1) {
+	error("Couldn't get channel number: %m");
+	return -1;
+    }
+    dbglog("using channel %d", chindex);
+    fd = open("/dev/ppp", O_RDWR);
+    if (fd < 0) {
+	error("Couldn't reopen /dev/ppp: %m");
+	return -1;
+    }
+    (void) fcntl(fd, F_SETFD, FD_CLOEXEC);
+    if (ioctl(fd, PPPIOCATTCHAN, &chindex) < 0) {
+	error("Couldn't attach to channel %d: %m", chindex);
+	goto err_close;
+    }
+    flags = fcntl(fd, F_GETFL);
+    if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1)
+	warn("Couldn't set /dev/ppp (channel) to nonblock: %m");
 
-	/* Open an instance of /dev/ppp and connect the channel to it */
-	if (ioctl(fd, PPPIOCGCHAN, &chindex) == -1) {
-	    error("Couldn't get channel number: %m");
-	    goto err;
-	}
-	dbglog("using channel %d", chindex);
-	fd = open("/dev/ppp", O_RDWR);
-	if (fd < 0) {
-	    error("Couldn't reopen /dev/ppp: %m");
-	    goto err;
-	}
-	(void) fcntl(fd, F_SETFD, FD_CLOEXEC);
-	if (ioctl(fd, PPPIOCATTCHAN, &chindex) < 0) {
-	    error("Couldn't attach to channel %d: %m", chindex);
-	    goto err_close;
-	}
-	flags = fcntl(fd, F_GETFL);
-	if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1)
-	    warn("Couldn't set /dev/ppp (channel) to nonblock: %m");
-	set_ppp_fd(fd);
-
-	if (!looped)
-	    ifunit = -1;
-	if (!looped && !multilink) {
-	    /*
-	     * Create a new PPP unit.
-	     */
-	    if (make_ppp_unit() < 0)
-		goto err_close;
-	}
-
-	if (looped)
-	    modify_flags(ppp_dev_fd, SC_LOOP_TRAFFIC, 0);
-
-	if (!multilink) {
-	    add_fd(ppp_dev_fd);
-	    if (ioctl(fd, PPPIOCCONNECT, &ifunit) < 0) {
-		error("Couldn't attach to PPP unit %d: %m", ifunit);
-		goto err_close;
-	    }
-	}
-
+    if (looped) {
+	modify_flags(ppp_dev_fd, SC_LOOP_TRAFFIC, 0);
     } else {
-	/*
-	 * Old-style driver: find out which interface we were given.
-	 */
-	set_ppp_fd (fd);
-	if (ioctl(fd, PPPIOCGUNIT, &x) < 0) {
-	    if (ok_error (errno))
-		goto err;
-	    fatal("ioctl(PPPIOCGUNIT): %m (line %d)", __LINE__);
-	}
-	/* Check that we got the same unit again. */
-	if (looped && x != ifunit)
-	    fatal("transfer_ppp failed: wanted unit %d, got %d", ifunit, x);
-	ifunit = x;
+	ifunit = -1;
+	if (!multilink && make_ppp_unit() < 0)
+	    goto err_close;
+    }
 
-	/*
-	 * Fetch the initial file flags and reset blocking mode on the file.
-	 */
-	initfdflags = fcntl(fd, F_GETFL);
-	if (initfdflags == -1 ||
-	    fcntl(fd, F_SETFL, initfdflags | O_NONBLOCK) == -1) {
-	    if ( ! ok_error (errno))
-		warn("Couldn't set device to non-blocking mode: %m");
+    if (!multilink) {
+	add_fd(ppp_dev_fd);
+	if (ioctl(fd, PPPIOCCONNECT, &ifunit) < 0) {
+	    error("Couldn't attach to PPP unit %d: %m", ifunit);
+	    goto err_close;
 	}
     }
 
@@ -716,12 +632,11 @@ int ppp_generic_establish (int fd)
 	set_kdebugflag (kdebugflag);
 
     looped = 0;
-
+    ppp_fd = fd;
     return ppp_fd;
 
  err_close:
     close(fd);
- err:
     return -1;
 }
 
@@ -754,16 +669,8 @@ void tty_disestablish_ppp(int tty_fd)
 	    if ( ! ok_error (errno))
 		warn("ioctl(TIOCNXCL): %m (line %d)", __LINE__);
 	}
-
-	/* Reset non-blocking mode on fd. */
-	if (initfdflags != -1 && fcntl(tty_fd, F_SETFL, initfdflags) < 0) {
-	    if ( ! ok_error (errno))
-		warn("Couldn't restore device fd flags: %m");
-	}
     }
 flushfailed:
-    initfdflags = -1;
-
     ppp_generic_disestablish(tty_fd);
 }
 
@@ -775,23 +682,15 @@ flushfailed:
  */
 void ppp_generic_disestablish(int dev_fd)
 {
-    if (new_style_driver) {
-	close(ppp_fd);
-	ppp_fd = -1;
-	if (demand) {
-	    modify_flags(ppp_dev_fd, 0, SC_LOOP_TRAFFIC);
-	    looped = 1;
-	} else if (!mp_on() && ppp_dev_fd >= 0) {
-	    close(ppp_dev_fd);
-	    remove_fd(ppp_dev_fd);
-	    ppp_dev_fd = -1;
-	}
-    } else {
-	/* old-style driver */
-	if (demand)
-	    set_ppp_fd(slave_fd);
-	else
-	    ppp_dev_fd = -1;
+    close(ppp_fd);
+    ppp_fd = -1;
+    if (demand) {
+	modify_flags(ppp_dev_fd, 0, SC_LOOP_TRAFFIC);
+	looped = 1;
+    } else if (!mp_on() && ppp_dev_fd >= 0) {
+	close(ppp_dev_fd);
+	remove_fd(ppp_dev_fd);
+	ppp_dev_fd = -1;
     }
 }
 
@@ -963,7 +862,6 @@ static int make_ppp_unit_rtnetlink(unsigned vrf_ifindex)
 
 /*
  * make_ppp_unit - make a new ppp unit for ppp_dev_fd.
- * Assumes new_style_driver.
  */
 static int make_ppp_unit(void)
 {
@@ -1097,9 +995,6 @@ static int make_ppp_unit(void)
  */
 void cfg_bundle(int mrru, int mtru, int rssn, int tssn)
 {
-	if (!new_style_driver)
-		return;
-
 	/* set the mrru, mtu and flags */
 	if (ioctl(ppp_dev_fd, PPPIOCSMRRU, &mrru) < 0)
 		error("Couldn't set MRRU: %m");
@@ -1123,9 +1018,6 @@ void cfg_bundle(int mrru, int mtru, int rssn, int tssn)
  */
 void make_new_bundle(int mrru, int mtru, int rssn, int tssn)
 {
-	if (!new_style_driver)
-		return;
-
 	/* make us a ppp unit */
 	if (make_ppp_unit() < 0)
 		die(1);
@@ -1141,9 +1033,6 @@ void make_new_bundle(int mrru, int mtru, int rssn, int tssn)
 int bundle_attach(int ifnum)
 {
 	int master_fd;
-
-	if (!new_style_driver)
-		return -1;
 
 	master_fd = open("/dev/ppp", O_RDWR);
 	if (master_fd < 0)
@@ -1538,13 +1427,13 @@ void output (int unit, unsigned char *p, int len)
 
     if (len < PPP_HDRLEN)
 	return;
-    if (new_style_driver) {
-	p += 2;
-	len -= 2;
-	proto = (p[0] << 8) + p[1];
-	if (ppp_dev_fd >= 0 && !(proto >= 0xc000 || proto == PPP_CCPFRAG))
-	    fd = ppp_dev_fd;
-    }
+
+    /* /dev/ppp omits the address and control bytes. */
+    p += 2;
+    len -= 2;
+    proto = (p[0] << 8) + p[1];
+    if (ppp_dev_fd >= 0 && proto < 0xc000 && proto != PPP_CCPFRAG)
+	fd = ppp_dev_fd;
     if (write(fd, p, len) < 0) {
 	if (errno == EWOULDBLOCK || errno == EAGAIN || errno == ENOBUFS
 	    || errno == ENXIO || errno == EIO || errno == EINTR)
@@ -1564,12 +1453,10 @@ int read_packet (unsigned char *buf)
 {
     int len, nr;
 
-    len = PPP_MRU + PPP_HDRLEN;
-    if (new_style_driver) {
-	*buf++ = PPP_ALLSTATIONS;
-	*buf++ = PPP_UI;
-	len -= 2;
-    }
+    /* Restore the address and control bytes omitted by /dev/ppp. */
+    *buf++ = PPP_ALLSTATIONS;
+    *buf++ = PPP_UI;
+    len = PPP_MRU + PPP_HDRLEN - 2;
     nr = -1;
     if (ppp_fd >= 0) {
 	nr = read(ppp_fd, buf, len);
@@ -1579,7 +1466,7 @@ int read_packet (unsigned char *buf)
 	if (nr < 0 && errno == ENXIO)
 	    return 0;
     }
-    if (nr < 0 && new_style_driver && ppp_dev_fd >= 0 && !bundle_eof) {
+    if (nr < 0 && ppp_dev_fd >= 0 && !bundle_eof) {
 	/* N.B. we read ppp_fd first since LCP packets come in there. */
 	nr = read(ppp_dev_fd, buf, len);
 	if (nr < 0 && errno != EWOULDBLOCK && errno != EAGAIN
@@ -1592,9 +1479,9 @@ int read_packet (unsigned char *buf)
 	    bundle_eof = 1;
 	}
     }
-    if (new_style_driver && ppp_fd < 0 && ppp_dev_fd < 0)
+    if (ppp_fd < 0 && ppp_dev_fd < 0)
 	nr = 0;
-    return (new_style_driver && nr > 0)? nr+2: nr;
+    return nr > 0 ? nr + 2 : nr;
 }
 
 /********************************************************************
@@ -1609,22 +1496,9 @@ get_loop_output(void)
     int rv = 0;
     int n;
 
-    if (new_style_driver) {
-	while ((n = read_packet(inpacket_buf)) > 0)
-	    if (loop_frame(inpacket_buf, n))
-		rv = 1;
-	return rv;
-    }
-
-    while ((n = read(master_fd, inbuf, sizeof(inbuf))) > 0)
-	if (loop_chars(inbuf, n))
+    while ((n = read_packet(inpacket_buf)) > 0)
+	if (loop_frame(inpacket_buf, n))
 	    rv = 1;
-
-    if (n == 0)
-	fatal("eof on loopback");
-
-    if (errno != EWOULDBLOCK && errno != EAGAIN)
-	fatal("read from loopback: %m(%d)", errno);
 
     return rv;
 }
@@ -1683,9 +1557,8 @@ void tty_send_config(int mtu, u_int32_t asyncmap, int pcomp, int accomp)
 		return;
 	}
 
-	x = (pcomp? SC_COMP_PROT: 0) | (accomp? SC_COMP_AC: 0)
-	    | (ppp_sync_serial()? SC_SYNC: 0);
-	modify_flags(ppp_fd, SC_COMP_PROT|SC_COMP_AC|SC_SYNC, x);
+	x = (pcomp? SC_COMP_PROT: 0) | (accomp? SC_COMP_AC: 0);
+	modify_flags(ppp_fd, SC_COMP_PROT | SC_COMP_AC, x);
 }
 
 /********************************************************************
@@ -1724,7 +1597,7 @@ void tty_recv_config(int mru, u_int32_t asyncmap, int pcomp, int accomp)
 		if (errno != EIO && errno != ENOTTY)
 			error("Couldn't set channel receive MRU: %m");
 	}
-	if (new_style_driver && ppp_dev_fd >= 0
+	if (ppp_dev_fd >= 0
 	    && ioctl(ppp_dev_fd, PPPIOCSMRU, (caddr_t) &mru) < 0)
 		error("Couldn't set MRU in generic PPP layer: %m");
 
@@ -2792,68 +2665,6 @@ u_int32_t GetMask (u_int32_t addr)
     return mask;
 }
 
-/********************************************************************
- *
- * Internal routine to decode the version.modification.patch level
- */
-
-static void decode_version (char *buf, int *version,
-			    int *modification, int *patch)
-{
-    char *endp;
-
-    *version      = (int) strtoul (buf, &endp, 10);
-    *modification = 0;
-    *patch        = 0;
-
-    if (endp != buf && *endp == '.') {
-	buf = endp + 1;
-	*modification = (int) strtoul (buf, &endp, 10);
-	if (endp != buf && *endp == '.') {
-	    buf = endp + 1;
-	    *patch = (int) strtoul (buf, &buf, 10);
-	}
-    }
-}
-
-/********************************************************************
- *
- * Procedure to determine if the PPP line discipline is registered.
- */
-
-static int
-ppp_registered(void)
-{
-    int local_fd;
-    int mfd = -1;
-    int ret = 0;
-    char slave[16];
-
-    /*
-     * We used to open the serial device and set it to the ppp line
-     * discipline here, in order to create a ppp unit.  But that is
-     * not a good idea - the user might have specified a device that
-     * they can't open (permission, or maybe it doesn't really exist).
-     * So we grab a pty master/slave pair and use that.
-     */
-    if (!get_pty(&mfd, &local_fd, slave, 0)) {
-	no_ppp_msg = "Couldn't determine if PPP is supported (no free ptys)";
-	return 0;
-    }
-
-    /*
-     * Try to put the device into the PPP discipline.
-     */
-    if (ioctl(local_fd, TIOCSETD, &ppp_disc) < 0) {
-	error("ioctl(TIOCSETD(PPP)): %m (line %d)", __LINE__);
-    } else
-	ret = 1;
-
-    close(local_fd);
-    close(mfd);
-    return ret;
-}
-
 /*
  * Check whether we have the privileges needed to open the ppp device
  * and configure interfaces.  The kernel requires CAP_NET_ADMIN to open
@@ -2887,139 +2698,27 @@ int ppp_secure_exec(void)
 
 /********************************************************************
  *
- * ppp_check_kernel_support - check whether the system has any ppp interfaces
- * (in fact we check whether we can do an ioctl on ppp0).
+ * ppp_check_kernel_support - check that we can open the generic PPP device.
  */
 
 int ppp_check_kernel_support(void)
 {
-    int s, ok, fd;
-    struct ifreq ifr;
-    int    size;
-    int    my_version, my_modification, my_patch;
-    int osmaj, osmin, ospatch;
+    int fd = open("/dev/ppp", O_RDWR);
 
-    /* get the kernel version now, since we are called before sys_init */
-    uname(&utsname);
-    osmaj = osmin = ospatch = 0;
-    sscanf(utsname.release, "%d.%d.%d", &osmaj, &osmin, &ospatch);
-    kernel_version = KVERSION(osmaj, osmin, ospatch);
-
-    fd = open("/dev/ppp", O_RDWR);
     if (fd >= 0) {
-	new_style_driver = 1;
-
-	/* XXX should get from driver */
-	driver_version = 2;
-	driver_modification = 4;
-	driver_patch = 0;
 	close(fd);
 	return 1;
     }
 
-    if (kernel_version >= KVERSION(2,3,13)) {
-	error("Couldn't open the /dev/ppp device: %m");
-	if (errno == ENOENT)
-	    no_ppp_msg =
-		"You need to create the /dev/ppp device node by\n"
-		"executing the following command as root:\n"
-		"	mknod /dev/ppp c 108 0\n";
-	else if (errno == ENODEV || errno == ENXIO)
-	    no_ppp_msg =
-		"Please load the ppp_generic kernel module.\n";
-	return 0;
-    }
-
-    /* we are running on a really really old kernel */
-    no_ppp_msg =
-	"This system lacks kernel support for PPP.  This could be because\n"
-	"the PPP kernel module could not be loaded, or because PPP was not\n"
-	"included in the kernel configuration.  If PPP was included as a\n"
-	"module, try `/sbin/modprobe -v ppp'.  If that fails, check that\n"
-	"ppp.o exists in /lib/modules/`uname -r`/net.\n"
-	"See README.linux file in the ppp distribution for more details.\n";
-
-/*
- * Open a socket for doing the ioctl operations.
- */
-    s = socket(AF_INET, SOCK_DGRAM, 0);
-    if (s < 0)
-	return 0;
-
-    strlcpy (ifr.ifr_name, "ppp0", sizeof (ifr.ifr_name));
-    ok = ioctl(s, SIOCGIFFLAGS, (caddr_t) &ifr) >= 0;
-/*
- * If the device did not exist then attempt to create one by putting the
- * current tty into the PPP discipline. If this works then obtain the
- * flags for the device again.
- */
-    if (!ok) {
-	if (ppp_registered()) {
-	    strlcpy (ifr.ifr_name, "ppp0", sizeof (ifr.ifr_name));
-	    ok = ioctl(s, SIOCGIFFLAGS, (caddr_t) &ifr) >= 0;
-	}
-    }
-/*
- * Ensure that the hardware address is for PPP and not something else
- */
-    if (ok)
-	ok = ioctl (s, SIOCGIFHWADDR, (caddr_t) &ifr) >= 0;
-
-    if (ok && ((ifr.ifr_hwaddr.sa_family & ~0xFF) != ARPHRD_PPP))
-	ok = 0;
-
-/*
- *  This is the PPP device. Validate the version of the driver at this
- *  point to ensure that this program will work with the driver.
- */
-    if (ok) {
-	char   abBuffer [1024];
-
-	ifr.ifr_data = abBuffer;
-	size = ioctl (s, SIOCGPPPVER, (caddr_t) &ifr);
-	if (size < 0) {
-	    error("Couldn't read driver version: %m");
-	    ok = 0;
-	    no_ppp_msg = "Sorry, couldn't verify kernel driver version\n";
-
-	} else {
-	    decode_version(abBuffer,
-			   &driver_version,
-			   &driver_modification,
-			   &driver_patch);
-/*
- * Validate the version of the driver against the version that we used.
- */
-	    decode_version(VERSION,
-			   &my_version,
-			   &my_modification,
-			   &my_patch);
-
-	    /* The version numbers must match */
-	    if (driver_version != my_version)
-		ok = 0;
-
-	    /* The modification levels must be legal */
-	    if (driver_modification < 3) {
-		if (driver_modification >= 2) {
-		    /* we can cope with 2.2.0 and above */
-		    driver_is_old = 1;
-		} else {
-		    ok = 0;
-		}
-	    }
-
-	    if (!ok) {
-		slprintf(route_buffer, sizeof(route_buffer),
-			 "Sorry - PPP driver version %d.%d.%d is out of date\n",
-			 driver_version, driver_modification, driver_patch);
-
-		no_ppp_msg = route_buffer;
-	    }
-	}
-    }
-    close(s);
-    return ok;
+    if (errno == ENOENT)
+	no_ppp_msg =
+	    "You need to create the /dev/ppp device node by\n"
+	    "executing the following command as root:\n"
+	    "	mknod /dev/ppp c 108 0\n";
+    else if (errno == ENODEV || errno == ENXIO)
+	no_ppp_msg = "Please load the ppp_generic kernel module.\n";
+    error("Couldn't open the /dev/ppp device: %m");
+    return 0;
 }
 
 #ifndef HAVE_LOGWTMP
@@ -3628,53 +3327,19 @@ get_pty(int *master_fdp, int *slave_fdp, char *slave_name, int uid)
 
 /********************************************************************
  *
- * open_loopback - open the device we use for getting packets
- * in demand mode.  Under Linux, we use a pty master/slave pair.
+ * open_ppp_loopback - ask the PPP unit to return outgoing packets
+ * to pppd until we connect a channel in demand mode.
  */
 int
 open_ppp_loopback(void)
 {
-    int flags;
-
     looped = 1;
-    if (new_style_driver) {
-	/* allocate ourselves a ppp unit */
-	if (make_ppp_unit() < 0)
-	    die(1);
-	modify_flags(ppp_dev_fd, 0, SC_LOOP_TRAFFIC);
-	set_kdebugflag(kdebugflag);
-	ppp_fd = -1;
-	return ppp_dev_fd;
-    }
-
-    if (!get_pty(&master_fd, &slave_fd, loop_name, 0))
-	fatal("No free pty for loopback");
-
-    set_ppp_fd(slave_fd);
-
-    flags = fcntl(master_fd, F_GETFL);
-    if (flags == -1 ||
-	fcntl(master_fd, F_SETFL, flags | O_NONBLOCK) == -1)
-	warn("couldn't set master loopback to nonblock: %m");
-
-    flags = fcntl(ppp_fd, F_GETFL);
-    if (flags == -1 ||
-	fcntl(ppp_fd, F_SETFL, flags | O_NONBLOCK) == -1)
-	warn("couldn't set slave loopback to nonblock: %m");
-
-    if (ioctl(ppp_fd, TIOCSETD, &ppp_disc) < 0)
-	fatal("ioctl(TIOCSETD): %m (line %d)", __LINE__);
-/*
- * Find out which interface we were given.
- */
-    if (ioctl(ppp_fd, PPPIOCGUNIT, &ifunit) < 0)
-	fatal("ioctl(PPPIOCGUNIT): %m (line %d)", __LINE__);
-/*
- * Enable debug in the driver if requested.
- */
-    set_kdebugflag (kdebugflag);
-
-    return master_fd;
+    if (make_ppp_unit() < 0)
+	die(1);
+    modify_flags(ppp_dev_fd, 0, SC_LOOP_TRAFFIC);
+    set_kdebugflag(kdebugflag);
+    ppp_fd = -1;
+    return ppp_dev_fd;
 }
 
 /********************************************************************
@@ -3710,27 +3375,6 @@ get_host_seed(void)
     for (p = hostname; *p != 0; ++p)
 	h = h * 37 + *p;
     return h;
-}
-
-/********************************************************************
- *
- * sys_check_options - check the options that the user specified
- */
-
-int
-sys_check_options(void)
-{
-    if (demand && driver_is_old) {
-	ppp_option_error("demand dialling is not supported by kernel driver "
-		     "version %d.%d.%d", driver_version, driver_modification,
-		     driver_patch);
-	return 0;
-    }
-    if (multilink && !new_style_driver) {
-	warn("Warning: multilink is not supported by the kernel driver");
-	multilink = 0;
-    }
-    return 1;
 }
 
 /********************************************************************

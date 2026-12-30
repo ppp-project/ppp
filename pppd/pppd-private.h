@@ -378,7 +378,6 @@ void demand_block(void);	/* set all NPs to queue up packets */
 void demand_unblock(void); /* set all NPs to pass packets */
 void demand_discard(void); /* set all NPs to discard packets */
 void demand_rexmit(int);	/* retransmit saved frames for an NP */
-int  loop_chars(unsigned char *, int); /* process chars from loopback */
 int  loop_frame(unsigned char *, int); /* should we bring link up? */
 
 /* internal-only event handler procedures */
@@ -390,7 +389,6 @@ void add_fd(int);		/* Add fd to set to wait for */
 /* Procedures exported from sys-*.c */
 void sys_init(void);	/* Do system-dependent initialization */
 void sys_cleanup(void);	/* Restore system state before exiting */
-int  sys_check_options(void); /* Check options specified */
 int  get_pty(int *, int *, char *, int);	/* Get pty master/slave */
 int  open_ppp_loopback(void); /* Open loopback for demand-dialling */
 int  tty_establish_ppp(int);  /* Turn serial port into a ppp interface */

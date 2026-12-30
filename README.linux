@@ -48,45 +48,14 @@ the link down, when it negotiates a graceful disconnect.
 
 2.1 Kernel driver
 
-Assuming you are running a recent 2.4 or 2.6 (or later) series kernel,
-the kernel source code will contain an up-to-date kernel PPP driver.
-If the PPP driver was included in your kernel configuration when your
-kernel was built, then you only need to install the user-level
-programs.  Otherwise you will need to get the source tree for your
-kernel version, configure it with PPP included, and recompile.  Most
-Linux distribution vendors ship kernels with PPP included in the
-configuration.
+pppd requires the generic Linux PPP driver (CONFIG_PPP), first shipped
+in a stable kernel in Linux 2.4.  The serial-only driver from Linux 2.2
+is no longer supported.
 
-The PPP driver can be either compiled into the kernel or compiled as a
-kernel module.  If it is compiled into the kernel, the PPP driver is
-included in the kernel image which is loaded at boot time.  If it is
-compiled as a module, the PPP driver is present in one or more files
-under /lib/modules and is loaded into the kernel when needed.
-
-The 2.2 series kernels contain an older version of the kernel PPP
-driver, one which doesn't support multilink.  If you want multilink,
-you need to run a 2.4 or 2.6 series kernel.  The kernel PPP driver
-was completely rewritten for the 2.4 series kernels to support
-multilink and to allow it to operate over diverse kinds of
-communication medium (the 2.2 driver only operates over serial ports
-and devices which look like serial ports, such as pseudo-ttys).
-
-Under the 2.2 kernels, if PPP is compiled as a module, the PPP driver
-modules should be present in the /lib/modules/`uname -r`/net directory
-(where `uname -r` represents the kernel version number).  The PPP
-driver module itself is called ppp.o, and there will usually be
-compression modules there, ppp_deflate.o and bsd_comp.o, as well as
-slhc.o, which handles TCP/IP header compression.  If the PPP driver is
-compiled into the kernel, the compression code will still be compiled
-as modules, for kernels before 2.2.17pre12.  For 2.2.17pre12 and later,
-if the PPP driver is compiled in, the compression code will also.
-
-Under the 2.4 kernels, there are two PPP modules, ppp_generic.o and
-ppp_async.o, plus the compression modules (ppp_deflate.o, bsd_comp.o
-and slhc.o).  If the PPP generic driver is compiled into the kernel,
-the other four can then be present either as modules or compiled into
-the kernel.  There is a sixth module, ppp_synctty.o, which is used for
-synchronous tty devices such as high-speed WAN adaptors.
+Most distributions include the generic driver in the kernel or provide
+it as the ppp_generic module.  For serial links, enable ppp_async
+(CONFIG_PPP_ASYNC) for asynchronous TTYs or ppp_synctty (CONFIG_PPP_SYNC_TTY)
+for synchronous TTYs.  These drivers can also be built into the kernel.
 
 
 2.2 User-level programs
@@ -113,28 +82,16 @@ what features are included, what directories are used for installation,
 etc.  Type "./configure --help" to see a list of options.
 
 
-2.3 System setup for 2.4 (and later) kernels
+2.3 System setup
 
-Under the 2.4 series kernels, pppd needs to be able to open /dev/ppp,
-character device (108,0).  If you are using udev (as most distributions
-do), the /dev/ppp node should be created by udevd.
+pppd needs to be able to open /dev/ppp, character device (108,0).
+Most distributions create this device node automatically.
 
 Otherwise you may need to create a /dev/ppp device node with the
 commands:
 
 # mknod /dev/ppp c 108 0
 # chmod 600 /dev/ppp
-
-
-2.4 System setup under 2.2 series kernels
-
-Under the 2.2 series kernels, you should add the following to your
-/etc/modules.conf or /etc/conf.modules:
-
-alias tty-ldisc-3	ppp
-alias ppp-compress-21	bsd_comp
-alias ppp-compress-24	ppp_deflate
-alias ppp-compress-26	ppp_deflate
 
 
 3. Getting help with problems
