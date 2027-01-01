@@ -760,8 +760,12 @@ int eaptls_init_ssl_client(eap_state * esp)
     if (!get_eaptls_secret(esp->es_unit, esp->es_client.ea_name,
                    esp->es_client.ea_peer, clicertfile,
                    servcertfile, cacertfile, capath, pkfile, pkcs12, 0)) {
-        error( "EAP-TLS: Cannot get secret/password for client \"%s\", server \"%s\"",
-                esp->es_client.ea_name, esp->es_client.ea_peer);
+	if (esp->es_client.ea_peer)
+	    error( "EAP-TLS: Cannot get secret/password for client \"%v\", server \"%v\"",
+		   esp->es_client.ea_name, esp->es_client.ea_peer);
+	else
+	    error("EAP-TLS: Cannot get secret/password for client \"%v\" (server unknown)",
+		  esp->es_client.ea_name);
         return 0;
     }
 
