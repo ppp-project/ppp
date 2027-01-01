@@ -37,6 +37,7 @@
 #include <stdio.h>
 
 #include "pppd.h"
+#include "pppd-private.h"
 #include "crypto.h"
 #include "crypto-priv.h"
 
@@ -119,8 +120,8 @@ void PPP_CIPHER_CTX_free(PPP_CIPHER_CTX *ctx)
         if (ctx->cipher.clean_fn) {
             ctx->cipher.clean_fn(ctx);
         }
-        memset(ctx->iv, 0, sizeof(ctx->iv));
-        memset(ctx->key, 0, sizeof(ctx->key));
+        ppp_explicit_bzero(ctx->iv, sizeof(ctx->iv));
+        ppp_explicit_bzero(ctx->key, sizeof(ctx->key));
         free(ctx);
     }
 }

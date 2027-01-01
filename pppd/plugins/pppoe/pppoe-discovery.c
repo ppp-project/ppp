@@ -96,7 +96,7 @@ pr_log(void *arg, char *fmt, ...)
 size_t
 strlcpy(char *dest, const char *src, size_t len)
 {
-    size_t ret = strlen(src);
+    size_t ret = strnlen(src, len);
 
     if (len != 0) {
 	if (ret < len)

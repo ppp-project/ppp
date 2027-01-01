@@ -159,7 +159,7 @@ ppp_check_access(int fd, const char *path, ppp_file_type_t filetype)
 size_t
 strlcpy(char *dest, const char *src, size_t len)
 {
-    size_t ret = strlen(src);
+    size_t ret = strnlen(src, len);
 
     if (len != 0) {
 	if (ret < len)
@@ -179,9 +179,11 @@ strlcpy(char *dest, const char *src, size_t len)
 size_t
 strlcat(char *dest, const char *src, size_t len)
 {
-    size_t dlen = strlen(dest);
+    size_t dlen = strnlen(dest, len);
 
-    return dlen + strlcpy(dest + dlen, src, (len > dlen? len - dlen: 0));
+    if (dlen >= len)
+	return dlen;
+    return dlen + strlcpy(dest + dlen, src, len - dlen);
 }
 
 
@@ -365,6 +367,8 @@ vslprintf(char *buf, int buflen, const char *fmt, va_list args)
 	    break;
 	case 's':
 	    str = va_arg(args, char *);
+	    if (str == NULL)
+		str = (unsigned char *)"<NULL>";
 	    break;
 	case 'c':
 	    num[0] = va_arg(args, int);
