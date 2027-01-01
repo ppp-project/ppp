@@ -73,9 +73,13 @@ Signoff
 In order to forestall possible (though unlikely) future legal
 problems, this project requires a "Signed-off-by" line on all
 non-trivial patches, with a real name (not just initials, and no
-pseudonyms).  Signing off indicates that you certify that your patch
-meets the 'Developer's Certificate of Origin' below (taken from the
-DCO 1.1 in the Linux kernel source tree).
+pseudonyms), and a real email address, one which could be used to
+contact the person named, and thus NOT a users.noreply.github.com
+address.
+
+Signing off indicates that you certify that your patch meets the
+'Developer's Certificate of Origin' below (taken from the DCO 1.1 in
+the Linux kernel source tree).
 
 Developer's Certificate of Origin
 ---------------------------------
