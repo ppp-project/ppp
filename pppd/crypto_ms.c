@@ -185,6 +185,25 @@ DesDecrypt(const unsigned char *cipher, const unsigned char *key, unsigned char 
 #include <string.h>
 #include <stdio.h>
 
+/*
+ * ppp_explicit_bzero - Erase a buffer without allowing the compiler to
+ * optimize the operation away.
+ */
+void
+ppp_explicit_bzero(void *buf, size_t len)
+{
+#ifdef HAVE_EXPLICIT_BZERO
+    explicit_bzero(buf, len);
+#else
+    volatile unsigned char *p = buf;
+
+    while (len != 0) {
+	*p++ = 0;
+	--len;
+    }
+#endif
+}
+
 /**
  * The test-vectors are taken from RFC2759.
  */
