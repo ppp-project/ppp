@@ -474,8 +474,6 @@ main(int argc, char *argv[])
      * Check that the options given are valid and consistent.
      */
     check_options();
-    if (!sys_check_options())
-	exit(EXIT_OPTION_ERROR);
     auth_check_options();
     mp_check_options();
     for (i = 0; (protp = protocols[i]) != NULL; ++i)

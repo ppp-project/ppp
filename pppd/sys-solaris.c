@@ -627,15 +627,6 @@ ppp_sys_close(void)
 }
 
 /*
- * sys_check_options - check the options that the user specified
- */
-int
-sys_check_options(void)
-{
-    return 1;
-}
-
-/*
  * ppp_privileged - check whether we have the privileges needed to open
  * the ppp device and configure interfaces.
  */

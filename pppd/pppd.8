@@ -572,17 +572,11 @@ Set the IPv6CP restart interval (retransmission timeout) to \fIn\fR
 seconds (default 3).
 .TP
 .B kdebug \fIn
-Enable debugging code in the kernel-level PPP driver.  The argument
-values depend on the specific kernel driver, but in general a value of
-1 will enable general kernel debug messages.  (Note that these
-messages are usually only useful for debugging the kernel driver
-itself.)  For the Linux 2.2.x kernel driver, the value is a sum of
-bits: 1 to
-enable general debug messages, 2 to request that the contents of
-received packets be printed, and 4 to request that the contents of
-transmitted packets be printed.  On most systems, messages printed by
-the kernel are logged by syslog(1) to a file as directed in the
-/etc/syslog.conf configuration file.
+Enable debugging in the kernel PPP driver.  The argument is a bit mask
+whose meaning depends on the driver.  On Linux, 1 enables general
+debug messages.  For synchronous TTYs, 2 logs the contents of received
+packets and 4 logs the contents of transmitted packets.  For example,
+\fBkdebug 6\fR logs packets in both directions.
 .TP
 .B key \fIkeyfile
 (EAP-TLS) Use the file \fIkeyfile\fR as the private key file (in PEM

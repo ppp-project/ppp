@@ -13,10 +13,7 @@
 This document describes the support for PPP over Ethernet (PPPoE)
 included with this package.  It is assumed that the reader is
 familiar with Linux PPP (as it pertains to tty/modem-based
-connections).  In particular, users of PPP in the Linux 2.2 series
-kernels should ensure they are familiar with the changes to the PPP
-implementation in the 2.4 series kernels before attempting to use
-PPPoE features.
+connections).
 
 If you are not familiar with PPP, I recommend looking at other
 packages which include end-user configuration tools, such as Roaring
