@@ -101,6 +101,7 @@ static int tls_verify_callback(int ok, X509_STORE_CTX *ctx)
     SSL *ssl;
     struct tls_info *inf;
     char *ptr1 = NULL, *ptr2 = NULL;
+    const char *method;
     int nlen;
 
     peer_cert = X509_STORE_CTX_get_current_cert(ctx);
@@ -155,12 +156,27 @@ static int tls_verify_callback(int ok, X509_STORE_CTX *ctx)
         }
 
         /*
-         * If acting as client and the name of the server wasn't specified
-         * explicitly, we can't verify the server authenticity.
+         * If the administrator specified which certificate the peer has
+         * to use, check that regardless of how we verify the name.
          */
-        if (!tls_verify_method)
-            tls_verify_method = TLS_VERIFY_NONE;
-	if (!strcmp(TLS_VERIFY_NONE, tls_verify_method)) {
+        if (inf->peer_cert && X509_cmp(inf->peer_cert, peer_cert) != 0) {
+            error("Peer certificate doesn't match stored certificate");
+            return 0;
+        }
+
+        /*
+         * If the tls-verify-method option was not given, the default
+         * depends on the role in this connection.  As server, the name is
+         * what the client claims to be and it determines what the client
+         * is allowed to do, so check it against the certificate.
+         * As client we don't necessarily know the name of the server.
+         * Don't store the default in tls_verify_method, since pppd can
+         * have both roles.  (inf->client is not set for EAP-TLS clients.)
+         */
+        method = tls_verify_method;
+        if (!method)
+            method = SSL_is_server(ssl) ? TLS_VERIFY_NAME : TLS_VERIFY_NONE;
+	if (!strcmp(TLS_VERIFY_NONE, method)) {
 	    info("No certificate verification was requested");
 	    return ok;
 	}
@@ -179,7 +195,7 @@ static int tls_verify_callback(int ok, X509_STORE_CTX *ctx)
 
         /* Verify based on subject name */
         ptr1 = inf->peer_name;
-        if (!strcmp(TLS_VERIFY_SUBJECT, tls_verify_method)) {
+        if (!strcmp(TLS_VERIFY_SUBJECT, method)) {
             ptr2 = subject;
 	    nlen = strlen(subject);
 
@@ -189,13 +205,13 @@ static int tls_verify_callback(int ok, X509_STORE_CTX *ctx)
 	}
 
         /* Verify based on common name (default) */
-        if (strlen(tls_verify_method) == 0 ||
-            !strcmp(TLS_VERIFY_NAME, tls_verify_method)) {
+        if (strlen(method) == 0 ||
+            !strcmp(TLS_VERIFY_NAME, method)) {
             ptr2 = cn_str;
         }
 
         /* Match the suffix of common name */
-        if (!strcmp(TLS_VERIFY_SUFFIX, tls_verify_method)) {
+        if (!strcmp(TLS_VERIFY_SUFFIX, method)) {
             size_t len1;
             ptr2 = cn_str;
 
@@ -208,20 +224,13 @@ static int tls_verify_callback(int ok, X509_STORE_CTX *ctx)
         }
 
         if (ptr2 == NULL) {
-            error("Certificate verification error: unknown tls-verify-method: %s", tls_verify_method);
+            error("Certificate verification error: unknown tls-verify-method: %s", method);
             return 0;
         }
 
         if (strlen(ptr1) != nlen || memcmp(ptr1, ptr2, nlen)) {
             error("Certificate verification error: CN (%v) != %.*v", ptr1, nlen, ptr2);
             return 0;
-        }
-
-        if (inf->peer_cert) { 
-            if (X509_cmp(inf->peer_cert, peer_cert) != 0) {
-                error("Peer certificate doesn't match stored certificate");
-                return 0;
-            }
         }
 
         info("Certificate CN: %.*v, peer name %v", nlen, cn_str, inf->peer_name);

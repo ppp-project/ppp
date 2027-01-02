@@ -1198,7 +1198,8 @@ under Linux and FreeBSD 2.2.8 and later.
 (EAP-TLS, or PEAP) Match the value specified for \fIremotename\fR to that that
 of the X509 certificates subject name, common name, or suffix of the common
 name.  Respective values allowed for this option is: \fInone\fR, \fIsubject\fR,
-\fIname\fR, or \fIsuffix\fR.  The default value for this option is \fInone\fR.
+\fIname\fR, or \fIsuffix\fR.  The default value for this option is \fIname\fR
+when pppd is the TLS server, and \fInone\fR when it is the TLS client.
 This option is privileged.
 .TP
 .B tls\-verify\-key\-usage
