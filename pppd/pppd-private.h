@@ -183,6 +183,7 @@ extern char	path_upapfile[];/* Pathname of pap-secrets file */
 extern char	path_chapfile[];/* Pathname of chap-secrets file */
 extern bool	explicit_remote;/* remote_name specified with remotename opt */
 extern bool	demand;		/* Do dial-on-demand */
+extern bool	keep_interface;	/* Keep the ppp interface between connections */
 extern char	*ipparam;	/* Extra parameter for ip up/down scripts */
 extern bool	cryptpap;	/* Others' PAP passwords are encrypted */
 extern int	holdoff;	/* Dead time before restarting */

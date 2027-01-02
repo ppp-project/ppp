@@ -111,6 +111,7 @@ char	passwd[MAXSECRETLEN];	/* Password for PAP */
 bool	persist = 0;		/* Reopen link after it goes down */
 char	our_name[MAXNAMELEN];	/* Our name for authentication purposes */
 bool	demand = 0;		/* do dial-on-demand */
+bool	keep_interface = 0;	/* keep the ppp interface between connections */
 int	idle_time_limit = 0;	/* Disconnect if idle for this many seconds */
 int	holdoff = 30;		/* # seconds to pause before reconnecting */
 bool	holdoff_specified;	/* true if a holdoff value has been given */
@@ -272,6 +273,9 @@ struct option general_options[] = {
 
     { "demand", o_bool, &demand,
       "Dial on demand", OPT_INITONLY | 1, &persist },
+
+    { "keep-interface", o_bool, &keep_interface,
+      "Keep the ppp interface between connections", 1 },
 
     { "--version", o_special_noarg, (void *)showversion,
       "Show version number" },
