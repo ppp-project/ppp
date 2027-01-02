@@ -261,6 +261,29 @@ eap_send_success(eap_state *esp)
 }
 
 /*
+ * Record the name which the peer has just proved that it knows the
+ * secret for.  Until now ea_peer has been the name from the peer's
+ * Identity response, which is not authenticated and can be different.
+ * (Server operation)
+ */
+static int
+eap_set_peer_name(eap_state *esp, const char *name)
+{
+	char *p = strdup(name);
+
+	if (p == NULL) {
+		error("EAP: no memory for peer name");
+		return 0;
+	}
+	if (esp->es_server.ea_peer != NULL &&
+	    esp->es_server.ea_peer != remote_name)
+		free(esp->es_server.ea_peer);
+	esp->es_server.ea_peer = p;
+	esp->es_server.ea_peerlen = strlen(p);
+	return 1;
+}
+
+/*
  * Assume that current waiting server state is complete and figure
  * next state to use based on available authentication data.  'status'
  * indicates if there was an error in handling the last query.  It is
@@ -1653,7 +1676,8 @@ eap_response(eap_state *esp, u_char *inp, int id, int len)
 
 							if (PPP_DigestFinal(mdctx, hash, &hashlen)) {
 
-								if (BCMP(hash, inp, MD5_DIGEST_LENGTH) == 0) {
+								if (BCMP(hash, inp, MD5_DIGEST_LENGTH) == 0 &&
+								    eap_set_peer_name(esp, rhostname)) {
 									esp->es_server.ea_type = EAPT_MD5CHAP;
 									eap_send_success(esp);
 									eap_figure_next_state(esp, 0);
@@ -1741,7 +1765,8 @@ eap_response(eap_state *esp, u_char *inp, int id, int len)
 						esp->es_challenge,
 						inp - 1,
 						response_message,
-						sizeof(response_message)))
+						sizeof(response_message)) &&
+			    eap_set_peer_name(esp, rhostname))
 			{
 				info("EAP: MSCHAPv2 success for peer %q",
 						rhostname);
