@@ -1088,6 +1088,20 @@ check_options(void)
 {
 	if (logfile_fd >= 0 && logfile_fd != log_to_fd)
 		close(logfile_fd);
+
+	/*
+	 * The logfd option can be given by an unprivileged user.  If it
+	 * doesn't refer to a descriptor which is open now, before we have
+	 * opened any files of our own, then it could come to refer to one
+	 * of those, and we would write log messages into it.
+	 */
+	if (log_to_fd >= 0 && fcntl(log_to_fd, F_GETFD) == -1) {
+		int fd = log_to_fd;
+
+		log_to_fd = -1;
+		if (!log_default)
+			warn("Not logging to file descriptor %d: not open", fd);
+	}
 }
 
 /*
