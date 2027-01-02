@@ -538,8 +538,23 @@ tty_check_options(void)
 		    && statbuf.st_rdev == devstat.st_rdev) {
 			default_device = 1;
 			fdflags = fcntl(0, F_GETFL);
-			if (fdflags != -1 && (fdflags & O_ACCMODE) == O_RDWR)
-				privopen = 1;
+			if (fdflags != -1 && (fdflags & O_ACCMODE) == O_RDWR) {
+				/*
+				 * We will open the device as root, so don't use
+				 * a path supplied by the user, since it could be
+				 * changed to refer to some other device later.
+				 * Use the system's name for the tty on stdin.
+				 */
+				char *p = ttyname(0);
+				struct stat ttystat;
+
+				if (p != NULL && stat(p, &ttystat) >= 0
+				    && S_ISCHR(ttystat.st_mode)
+				    && ttystat.st_rdev == statbuf.st_rdev) {
+					strlcpy(devnam, p, MAXPATHLEN);
+					privopen = 1;
+				}
+			}
 		}
 	}
 	if (default_device)
@@ -552,6 +567,52 @@ tty_check_options(void)
 	if (log_to_fd >= 0 && fstat(log_to_fd, &statbuf) >= 0
 	    && S_ISCHR(statbuf.st_mode) && statbuf.st_rdev == devstat.st_rdev)
 		log_to_fd = -1;
+}
+
+/*
+ * open_device - open the serial device.  If the user specified the
+ * device name, become the user before opening it, so that a user can't
+ * use us to open a device which they don't have permission to open.
+ * Since the name is looked up again on every call, this has to be done
+ * every time we open the device.  We never want the device to become
+ * our controlling terminal as a side effect.
+ */
+static int
+open_device(int flags)
+{
+	int fd, err, prio;
+	struct stat in, st;
+
+	/*
+	 * privopen is only valid while the user has the device open on
+	 * stdin.  Check that this is still so; detach() replaces stdin,
+	 * and then the name can come to refer to somebody else's tty.
+	 */
+	if (privopen && (fstat(0, &in) < 0 || !S_ISCHR(in.st_mode)
+			 || stat(devnam, &st) < 0 || st.st_rdev != in.st_rdev))
+		privopen = 0;
+
+	prio = privopen? OPRIO_ROOT: tty_options[0].priority;
+	if (prio < OPRIO_ROOT && seteuid(uid) == -1) {
+		err = errno;
+		error("Unable to drop privileges before opening %s: %m\n",
+		      devnam);
+		errno = err;
+		return -1;
+	}
+	fd = open(devnam, flags | O_NOCTTY, 0);
+	err = errno;
+	if (prio < OPRIO_ROOT && seteuid(0) == -1)
+		fatal("Unable to regain privileges");
+	if (fd >= 0 && privopen
+	    && (fstat(fd, &st) < 0 || !S_ISCHR(st.st_mode)
+		|| st.st_rdev != in.st_rdev)) {
+		close(fd);
+		fd = -1;
+		err = EACCES;
+	}
+	errno = err;
+	return fd;
 }
 
 /*
@@ -606,24 +667,12 @@ int connect_tty(void)
 	connector = doing_callback? callback_script: connect_script;
 	if (devnam[0] != 0) {
 		for (;;) {
-			/* If the user specified the device name, become the
-			   user before opening it. */
-			int err, prio;
+			int err;
 
-			prio = privopen? OPRIO_ROOT: tty_options[0].priority;
-			if (prio < OPRIO_ROOT && seteuid(uid) == -1) {
-				error("Unable to drop privileges before opening %s: %m\n",
-				      devnam);
-				ppp_set_status(EXIT_OPEN_FAILED);
-				goto errret;
-			}
-			real_ttyfd = open(devnam, O_NONBLOCK | O_RDWR, 0);
-			err = errno;
-			if (prio < OPRIO_ROOT && seteuid(0) == -1)
-				fatal("Unable to regain privileges");
+			real_ttyfd = open_device(O_NONBLOCK | O_RDWR);
 			if (real_ttyfd >= 0)
 				break;
-			errno = err;
+			err = errno;
 			if (err != EINTR) {
 				error("Failed to open %s: %m", devnam);
 				ppp_set_status(EXIT_OPEN_FAILED);
@@ -771,7 +820,7 @@ int connect_tty(void)
 	if (connector == NULL && modem && devnam[0] != 0) {
 		int i;
 		for (;;) {
-			if ((i = open(devnam, O_RDWR)) >= 0)
+			if ((i = open_device(O_RDWR)) >= 0)
 				break;
 			if (errno != EINTR) {
 				error("Failed to reopen %s: %m", devnam);
