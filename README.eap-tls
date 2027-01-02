@@ -156,7 +156,8 @@ EAP-TLS authentication support for PPP
         Validate certificate purpose and extended key usage
       tls-verify-method <none|subject|name|suffix>
         Compare the remotename against the subject, certificate name, or
-        match by suffix. Default is 'name'.
+        match by suffix. Default is 'name' when acting as server, and
+        'none' when acting as client.
 
     Note: 
       password-encrypted certificates can be used as of v0.94 of this 
