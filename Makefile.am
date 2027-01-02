@@ -58,6 +58,7 @@ EXTRA_DIST= \
     testsuite/auth-chap_test.py \
     testsuite/auth-pap_test.py \
     testsuite/data-transfer_test.py \
+    testsuite/eap-identity_test.py \
     testsuite/link-up_test.py \
     testsuite/mppe_test.py \
     testsuite/mtu-negotiation_test.py \
